@@ -6,6 +6,7 @@ import {
   GitBranch,
   HeartPulse,
   Link2,
+  Loader2,
   MessageSquareText,
   Moon,
   Network,
@@ -148,6 +149,10 @@ export function App() {
   const [cmdQuery, setCmdQuery] = useState('')
   const [showQuickCapture, setShowQuickCapture] = useState(false)
   const [quickCaptureText, setQuickCaptureText] = useState('')
+  const [capturing, setCapturing] = useState(false)
+  const [creatingLink, setCreatingLink] = useState(false)
+  const [findingPath, setFindingPath] = useState(false)
+  const [deletingNode, setDeletingNode] = useState(false)
   const [pendingDeleteNode, setPendingDeleteNode] = useState<KnowledgeNode | null>(null)
   const [toast, setToast] = useState<string | null>(null)
 
@@ -345,10 +350,11 @@ export function App() {
   }
 
   const handleRunPathFinder = async () => {
+    setFindingPath(true)
     try {
       const res = await mindweaveApi.findPath(pathStartId, pathEndId)
       if (!res.found) {
-        notify('两个节点之间暂无连通路径，可尝试手动连线或通过 AI 灵感碰撞桥接')
+        notify('两个节点之间暂无连通路径，可尝试手动连线或通过灵感碰撞桥接')
         return
       }
       setHighlightedNodeIds(res.nodeIds)
@@ -358,6 +364,8 @@ export function App() {
       notify(`已发现关联路径：共经过 ${res.hops} 跳`)
     } catch (err) {
       notify(`路径计算失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setFindingPath(false)
     }
   }
 
@@ -473,8 +481,9 @@ export function App() {
   }
 
   const handleConfirmDeleteNode = async () => {
-    if (!pendingDeleteNode) return
+    if (!pendingDeleteNode || deletingNode) return
     const target = pendingDeleteNode
+    setDeletingNode(true)
     try {
       await mindweaveApi.deleteNode(target.id)
       setNodes((prev) => prev.filter((n) => n.id !== target.id))
@@ -485,15 +494,18 @@ export function App() {
       setHighlightedNodeIds((prev) => prev.filter((id) => id !== target.id))
       setPathNodeIds((prev) => prev.filter((id) => id !== target.id))
       setPendingDeleteNode(null)
-      notify(`已永久删除「${target.title}」及其关联边`)
+      notify(`已删除「${target.title}」及其关联边`)
     } catch (err) {
       notify(`删除失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setDeletingNode(false)
     }
   }
 
   const handleQuickCaptureSubmit = async () => {
     const txt = quickCaptureText.trim()
-    if (!txt) return
+    if (!txt || capturing) return
+    setCapturing(true)
     try {
       const created = await mindweaveApi.createNode({
         type: txt.includes('http') ? 'article' : 'spark',
@@ -508,9 +520,11 @@ export function App() {
       setNodes((prev) => [created, ...prev])
       setQuickCaptureText('')
       setShowQuickCapture(false)
-      notify('已持久化存入「收件箱 Inbox」，可在知识库整理中一键审核建连')
+      notify('已存入「收件箱 Inbox」，可在知识库整理中一键审核建连')
     } catch (err) {
       notify(`保存失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setCapturing(false)
     }
   }
 
@@ -870,10 +884,14 @@ export function App() {
                           ))}
                         </select>
                         <button
-                          onClick={handleRunPathFinder}
-                          className="w-full py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white font-medium cursor-pointer"
+                          onClick={() => void handleRunPathFinder()}
+                          disabled={findingPath}
+                          className="w-full py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          计算并高亮最短关联路径
+                          {findingPath && (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          )}
+                          {findingPath ? '计算路径中…' : '计算并高亮最短关联路径'}
                         </button>
                       </div>
                     </div>
@@ -1231,19 +1249,26 @@ export function App() {
                 取消
               </button>
               <button
-                onClick={() => {
-                  handleAddEdge(
-                    pendingLinkPair.sourceId,
-                    pendingLinkPair.targetId,
-                    newEdgeType,
-                    newEdgeEvidence
-                  )
-                  setPendingLinkPair(null)
-                  setNewEdgeEvidence('')
+                onClick={async () => {
+                  setCreatingLink(true)
+                  try {
+                    await handleAddEdge(
+                      pendingLinkPair.sourceId,
+                      pendingLinkPair.targetId,
+                      newEdgeType,
+                      newEdgeEvidence
+                    )
+                    setPendingLinkPair(null)
+                    setNewEdgeEvidence('')
+                  } finally {
+                    setCreatingLink(false)
+                  }
                 }}
-                className="px-4 py-1.5 rounded-xl bg-[var(--brand)] text-white text-xs font-medium cursor-pointer"
+                disabled={creatingLink}
+                className="px-4 py-1.5 rounded-xl bg-[var(--brand)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                确认连线
+                {creatingLink && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {creatingLink ? '连线中…' : '确认连线'}
               </button>
             </div>
           </div>
@@ -1286,11 +1311,12 @@ export function App() {
                   取消
                 </button>
                 <button
-                  onClick={handleQuickCaptureSubmit}
-                  disabled={!quickCaptureText.trim()}
-                  className="px-4 py-1.5 rounded-xl bg-[var(--brand)] disabled:opacity-40 text-white text-xs font-medium cursor-pointer"
+                  onClick={() => void handleQuickCaptureSubmit()}
+                  disabled={!quickCaptureText.trim() || capturing}
+                  className="px-4 py-1.5 rounded-xl bg-[var(--brand)] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  存入 Inbox
+                  {capturing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  {capturing ? '存入中…' : '存入 Inbox'}
                 </button>
               </div>
             </div>
@@ -1407,9 +1433,11 @@ export function App() {
               </button>
               <button
                 onClick={() => void handleConfirmDeleteNode()}
-                className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium cursor-pointer"
+                disabled={deletingNode}
+                className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                确认删除
+                {deletingNode && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {deletingNode ? '删除中…' : '确认删除'}
               </button>
             </div>
           </div>

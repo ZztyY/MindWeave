@@ -7,6 +7,7 @@ import {
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
   Play,
   RefreshCw,
   Server,
@@ -127,6 +128,7 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
   const [selectedTool, setSelectedTool] = useState(MCP_TOOLS[0].name)
   const [toolOutput, setToolOutput] = useState<string | null>(null)
   const [running, setRunning] = useState(false)
+  const [rotating, setRotating] = useState(false)
 
   const copyText = (id: string, text: string) => {
     navigator.clipboard?.writeText(text)
@@ -135,12 +137,16 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
   }
 
   const rotateToken = async () => {
+    if (rotating) return
+    setRotating(true)
     try {
       const res = await mindweaveApi.rotateMcpToken()
       onUpdateToken(res.token)
-      onNotify('已重新生成并持久化远程 MCP Bearer Token，旧密钥已失效')
+      onNotify('已重新生成远程 MCP Bearer Token，旧密钥已失效')
     } catch (err) {
       onNotify(`密钥轮换失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setRotating(false)
     }
   }
 
@@ -336,11 +342,12 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
                   {copiedId === 'tok' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
                 </button>
                 <button
-                  onClick={rotateToken}
-                  className="px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] cursor-pointer"
+                  onClick={() => void rotateToken()}
+                  disabled={rotating}
+                  className="px-2.5 py-2 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-50 cursor-pointer"
                   title="重新生成密钥"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  <RefreshCw className={`w-3.5 h-3.5 ${rotating ? 'animate-spin' : ''}`} />
                 </button>
               </div>
             </div>
@@ -393,11 +400,16 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
                   MCP 工具能力（14 项）
                 </h2>
                 <button
-                  onClick={runPlaygroundTool}
-                  className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                  onClick={() => void runPlaygroundTool()}
+                  disabled={running}
+                  className="px-3 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  <Play className="w-3.5 h-3.5" />
-                  在线调用
+                  {running ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  {running ? '调用中…' : '在线调用'}
                 </button>
               </div>
 

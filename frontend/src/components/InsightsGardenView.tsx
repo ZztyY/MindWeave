@@ -6,6 +6,7 @@ import {
   GitMerge,
   HeartPulse,
   Link2,
+  Loader2,
   RefreshCw,
   Shuffle,
   Sparkles,
@@ -24,9 +25,9 @@ interface InsightsGardenViewProps {
   nodes: KnowledgeNode[]
   edges: KnowledgeEdge[]
   onSelectNodeAndJump: (nodeId: string) => void
-  onLinkOrphanNode: (orphanId: string) => void
-  onMergeDuplicateNodes: (keepId: string, dropId: string) => void
-  onConfirmEdge: (edgeId: string) => void
+  onLinkOrphanNode: (orphanId: string) => Promise<void> | void
+  onMergeDuplicateNodes: (keepId: string, dropId: string) => Promise<void> | void
+  onConfirmEdge: (edgeId: string) => Promise<void> | void
   onSaveCollisionDraft: (
     nodeA: KnowledgeNode,
     nodeB: KnowledgeNode,
@@ -40,7 +41,7 @@ interface InsightsGardenViewProps {
       evidenceB: string
     }
   ) => Promise<void>
-  onAppendReviewThought: (nodeId: string, text: string) => void
+  onAppendReviewThought: (nodeId: string, text: string) => Promise<void> | void
 }
 
 export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
@@ -69,7 +70,11 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
   )
   const [reviewIdx, setReviewIdx] = useState(0)
   const [reviewNote, setReviewNote] = useState('')
+  const [savingReviewNote, setSavingReviewNote] = useState(false)
   const [reviewedCount, setReviewedCount] = useState(0)
+  const [linkingOrphanId, setLinkingOrphanId] = useState<string | null>(null)
+  const [mergingDuplicates, setMergingDuplicates] = useState(false)
+  const [exportingFormat, setExportingFormat] = useState<'md' | 'json' | null>(null)
   const currentCard = reviewPool[reviewIdx % Math.max(1, reviewPool.length)]
 
   // Serendipity Collider State (2-step: generate editable draft -> confirm or discard)
@@ -204,22 +209,27 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
   }
 
   const handleDownloadExport = async (format: 'md' | 'json') => {
-    const endpoint =
-      format === 'md' ? '/api/v1/export/obsidian' : '/api/v1/export/json'
-    const resp = await fetch(endpoint)
-    const content = await resp.text()
-    const blob = new Blob([content], {
-      type: format === 'md' ? 'text/markdown;charset=utf-8' : 'application/json',
-    })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download =
-      format === 'md'
-        ? 'mindweave-obsidian-export.md'
-        : 'mindweave-graph-backup.json'
-    a.click()
-    URL.revokeObjectURL(url)
+    setExportingFormat(format)
+    try {
+      const endpoint =
+        format === 'md' ? '/api/v1/export/obsidian' : '/api/v1/export/json'
+      const resp = await fetch(endpoint)
+      const content = await resp.text()
+      const blob = new Blob([content], {
+        type: format === 'md' ? 'text/markdown;charset=utf-8' : 'application/json',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download =
+        format === 'md'
+          ? 'mindweave-obsidian-export.md'
+          : 'mindweave-graph-backup.json'
+      a.click()
+      URL.revokeObjectURL(url)
+    } finally {
+      setExportingFormat(null)
+    }
   }
 
   return (
@@ -235,17 +245,26 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
           </div>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => handleDownloadExport('md')}
-              className="px-3 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:border-[var(--brand)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => void handleDownloadExport('md')}
+              disabled={exportingFormat !== null}
+              className="px-3 py-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] hover:border-[var(--brand)] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5" />
-              导出 Obsidian Markdown
+              {exportingFormat === 'md' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              {exportingFormat === 'md' ? '导出中…' : '导出 Obsidian Markdown'}
             </button>
             <button
-              onClick={() => handleDownloadExport('json')}
-              className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+              onClick={() => void handleDownloadExport('json')}
+              disabled={exportingFormat !== null}
+              className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
             >
-              导出图谱 JSON
+              {exportingFormat === 'json' && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              )}
+              {exportingFormat === 'json' ? '导出中…' : '导出图谱 JSON'}
             </button>
           </div>
         </div>
@@ -310,13 +329,25 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
                   />
                   {reviewNote.trim() && (
                     <button
-                      onClick={() => {
-                        onAppendReviewThought(currentCard.id, reviewNote.trim())
-                        setReviewNote('')
+                      onClick={async () => {
+                        setSavingReviewNote(true)
+                        try {
+                          await onAppendReviewThought(
+                            currentCard.id,
+                            reviewNote.trim()
+                          )
+                          setReviewNote('')
+                        } finally {
+                          setSavingReviewNote(false)
+                        }
                       }}
-                      className="px-3 py-1.5 rounded-xl bg-[var(--brand)] text-white text-xs font-medium cursor-pointer"
+                      disabled={savingReviewNote}
+                      className="px-3 py-1.5 rounded-xl bg-[var(--brand)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
                     >
-                      追加演进
+                      {savingReviewNote && (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      )}
+                      {savingReviewNote ? '保存中…' : '追加演进'}
                     </button>
                   )}
                 </div>
@@ -438,9 +469,13 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
               <button
                 onClick={() => void handleGenerateCollisionDraft()}
                 disabled={generatingDraft}
-                className="w-full py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <Wand2 className="w-3.5 h-3.5" />
+                {generatingDraft ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Wand2 className="w-3.5 h-3.5" />
+                )}
                 {generatingDraft ? '正在生成碰撞灵感卡片…' : '生成碰撞灵感卡片草稿'}
               </button>
             ) : (
@@ -448,14 +483,19 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
                 <button
                   onClick={() => void handleConfirmCollisionDraft()}
                   disabled={savingDraft}
-                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Check className="w-3.5 h-3.5" />
-                  {savingDraft ? '入库中…' : '确认入库并连入星图'}
+                  {savingDraft ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Check className="w-3.5 h-3.5" />
+                  )}
+                  {savingDraft ? '正在入库并写入星图…' : '确认入库并连入星图'}
                 </button>
                 <button
                   onClick={() => setCollisionDraft(null)}
-                  className="px-4 py-2 rounded-xl border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] cursor-pointer"
+                  disabled={savingDraft}
+                  className="px-4 py-2 rounded-xl border border-[var(--border-strong)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-xs text-[var(--text-secondary)] cursor-pointer"
                 >
                   放弃
                 </button>
@@ -508,11 +548,23 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
                   >
                     <div className="text-xs font-medium">{o.title}</div>
                     <button
-                      onClick={() => onLinkOrphanNode(o.id)}
-                      className="w-full py-1.5 rounded-lg bg-[var(--brand-soft)] hover:bg-[var(--brand)] hover:text-white text-[var(--brand)] text-[11px] font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer"
+                      onClick={async () => {
+                        setLinkingOrphanId(o.id)
+                        try {
+                          await onLinkOrphanNode(o.id)
+                        } finally {
+                          setLinkingOrphanId(null)
+                        }
+                      }}
+                      disabled={linkingOrphanId === o.id}
+                      className="w-full py-1.5 rounded-lg bg-[var(--brand-soft)] hover:bg-[var(--brand)] hover:text-white disabled:opacity-60 text-[var(--brand)] text-[11px] font-medium inline-flex items-center justify-center gap-1 transition cursor-pointer"
                     >
-                      <Link2 className="w-3 h-3" />
-                      一键 AI 推荐补链
+                      {linkingOrphanId === o.id ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Link2 className="w-3 h-3" />
+                      )}
+                      {linkingOrphanId === o.id ? 'AI 分析补链中…' : '一键 AI 推荐补链'}
                     </button>
                   </div>
                 ))
@@ -536,16 +588,26 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
                     语义向量余弦相似度 0.97，建议合并正文与标签，保留主节点并迁移所有连线。
                   </p>
                   <button
-                    onClick={() =>
-                      onMergeDuplicateNodes(
-                        hasDuplicatePair.keep.id,
-                        hasDuplicatePair.dup.id
-                      )
-                    }
-                    className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                    onClick={async () => {
+                      setMergingDuplicates(true)
+                      try {
+                        await onMergeDuplicateNodes(
+                          hasDuplicatePair.keep.id,
+                          hasDuplicatePair.dup.id
+                        )
+                      } finally {
+                        setMergingDuplicates(false)
+                      }
+                    }}
+                    disabled={mergingDuplicates}
+                    className="w-full py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    <GitMerge className="w-3 h-3" />
-                    一键智能合并去重
+                    {mergingDuplicates ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <GitMerge className="w-3 h-3" />
+                    )}
+                    {mergingDuplicates ? '合并去重中…' : '一键智能合并去重'}
                   </button>
                 </div>
               ) : (
@@ -643,12 +705,16 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
                 ))}
               </select>
               <button
-                onClick={handleGenerateSynthesis}
+                onClick={() => void handleGenerateSynthesis()}
                 disabled={synthesizing}
-                className="px-3.5 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                className="px-3.5 py-1.5 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
               >
-                <Sparkles className="w-3.5 h-3.5" />
-                {synthesizing ? '合成中…' : '合成专题文章大纲'}
+                {synthesizing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                {synthesizing ? '正在合成大纲…' : '合成专题文章大纲'}
               </button>
             </div>
           </div>

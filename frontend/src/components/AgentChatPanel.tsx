@@ -7,6 +7,7 @@ import {
   Compass,
   GitBranch,
   Link2,
+  Loader2,
   Paperclip,
   RefreshCw,
   Send,
@@ -164,6 +165,8 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
     Math.floor(Math.random() * 100)
   )
   const [isThinking, setIsThinking] = useState(false)
+  const [uploadingFile, setUploadingFile] = useState(false)
+  const [committingMsgId, setCommittingMsgId] = useState<string | null>(null)
   const [edgeSelectionMap, setEdgeSelectionMap] = useState<
     Record<string, number[]>
   >({})
@@ -192,6 +195,7 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
     }
     onUpdateMessages((prev) => [...prev, userMsg])
     setIsThinking(true)
+    setUploadingFile(true)
     try {
       const preview = await mindweaveApi.previewIngestFile(file)
       setEdgeSelectionMap((prev) => ({
@@ -227,6 +231,7 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
       ])
     } finally {
       setIsThinking(false)
+      setUploadingFile(false)
     }
   }
 
@@ -312,6 +317,7 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
       ])
     } finally {
       setIsThinking(false)
+      setUploadingFile(false)
     }
   }
 
@@ -328,23 +334,29 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
   }
 
   const handleConfirmIngestion = async (msgId: string, preview: IngestionPreview) => {
-    const selected =
-      edgeSelectionMap[preview.id] ?? preview.proposedEdges.map((_, i) => i)
-    const savedId = await onCommitIngestion(preview, selected)
-    onUpdateMessages((prev) =>
-      prev.map((m) =>
-        m.id === msgId && m.ingestionPreview
-          ? {
-              ...m,
-              ingestionPreview: {
-                ...m.ingestionPreview,
-                status: 'saved',
-                savedNodeId: savedId,
-              },
-            }
-          : m
+    if (committingMsgId) return
+    setCommittingMsgId(msgId)
+    try {
+      const selected =
+        edgeSelectionMap[preview.id] ?? preview.proposedEdges.map((_, i) => i)
+      const savedId = await onCommitIngestion(preview, selected)
+      onUpdateMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId && m.ingestionPreview
+            ? {
+                ...m,
+                ingestionPreview: {
+                  ...m.ingestionPreview,
+                  status: 'saved',
+                  savedNodeId: savedId,
+                },
+              }
+            : m
+        )
       )
-    )
+    } finally {
+      setCommittingMsgId(null)
+    }
   }
 
   const handleDiscardIngestion = (msgId: string) => {
@@ -604,16 +616,24 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
                       <div className="flex items-center gap-2 pt-1">
                         <button
                           onClick={() =>
-                            handleConfirmIngestion(msg.id, msg.ingestionPreview!)
+                            void handleConfirmIngestion(msg.id, msg.ingestionPreview!)
                           }
-                          className="flex-1 py-2 px-3 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
+                          disabled={committingMsgId === msg.id}
+                          className="flex-1 py-2 px-3 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium flex items-center justify-center gap-1.5 transition cursor-pointer"
                         >
-                          <Check className="w-3.5 h-3.5" />
-                          确认入库并生长到星图
+                          {committingMsgId === msg.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Check className="w-3.5 h-3.5" />
+                          )}
+                          {committingMsgId === msg.id
+                            ? '正在入库并写入星图…'
+                            : '确认入库并生长到星图'}
                         </button>
                         <button
                           onClick={() => handleDiscardIngestion(msg.id)}
-                          className="py-2 px-3 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] text-xs text-[var(--text-secondary)] cursor-pointer"
+                          disabled={committingMsgId === msg.id}
+                          className="py-2 px-3 rounded-xl border border-[var(--border-subtle)] hover:bg-[var(--bg-hover)] disabled:opacity-40 text-xs text-[var(--text-secondary)] cursor-pointer"
                         >
                           取消
                         </button>
@@ -800,10 +820,15 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
             <div className="flex items-center gap-1">
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--brand)] transition cursor-pointer"
+                disabled={isThinking}
+                className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] disabled:opacity-50 text-[var(--text-secondary)] hover:text-[var(--brand)] transition cursor-pointer"
                 title="上传文件入库（MD / PDF / EPUB / Word / TXT / 图片）"
               >
-                <Paperclip className="w-3.5 h-3.5" />
+                {uploadingFile ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand)]" />
+                ) : (
+                  <Paperclip className="w-3.5 h-3.5" />
+                )}
               </button>
               <div className="flex items-center bg-[var(--bg-subtle)] p-0.5 rounded-lg text-[11px]">
                 {(
@@ -832,14 +857,18 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
             <button
               onClick={() => void sendMessage()}
               disabled={!input.trim() || isThinking}
-              className={`px-2.5 py-1.5 rounded-xl disabled:opacity-40 text-white text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${
+              className={`px-2.5 py-1.5 rounded-xl disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1 transition cursor-pointer shrink-0 ${
                 mode === 'ingest'
                   ? 'bg-emerald-600 hover:bg-emerald-700'
                   : 'bg-[var(--brand)] hover:bg-[var(--brand-hover)]'
               }`}
             >
-              <Send className="w-3.5 h-3.5" />
-              <span>{mode === 'ingest' ? '拆解' : '发送'}</span>
+              {isThinking ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              <span>{isThinking ? '处理中…' : mode === 'ingest' ? '拆解' : '发送'}</span>
             </button>
           </div>
         </div>

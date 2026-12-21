@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Layers,
+  Loader2,
   Save,
   Sliders,
   Sparkles,
@@ -239,11 +240,15 @@ export const ModelSettingsView: React.FC<ModelSettingsViewProps> = ({
               </label>
             )}
             <button
-              onClick={() => testSlotConnection(slotKey, title)}
-              disabled={optionalToggle && !slot.enabled}
-              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-strong)] hover:border-[var(--brand)] disabled:opacity-40 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
+              onClick={() => void testSlotConnection(slotKey, title)}
+              disabled={(optionalToggle && !slot.enabled) || slot.lastTestStatus === 'testing'}
+              className="px-2.5 py-1.5 rounded-xl border border-[var(--border-strong)] hover:border-[var(--brand)] disabled:opacity-50 text-xs font-medium inline-flex items-center gap-1.5 transition cursor-pointer"
             >
-              <Wifi className="w-3.5 h-3.5 text-[var(--brand)]" />
+              {slot.lastTestStatus === 'testing' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--brand)]" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5 text-[var(--brand)]" />
+              )}
               {slot.lastTestStatus === 'testing' ? '测试中…' : '测试连通'}
             </button>
           </div>
@@ -402,11 +407,15 @@ export const ModelSettingsView: React.FC<ModelSettingsViewProps> = ({
             </p>
           </div>
           <button
-            onClick={handleSaveAll}
+            onClick={() => void handleSaveAll()}
             disabled={saving}
-            className="px-4 py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-50 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1.5 shadow-xs cursor-pointer"
           >
-            <Save className="w-3.5 h-3.5" />
+            {saving ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
             {saving ? '保存中…' : '保存全部配置'}
           </button>
         </div>

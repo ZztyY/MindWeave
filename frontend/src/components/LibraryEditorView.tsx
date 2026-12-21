@@ -7,6 +7,7 @@ import {
   FileText,
   Inbox,
   Link2,
+  Loader2,
   Plus,
   Search,
   Sparkles,
@@ -27,7 +28,7 @@ interface LibraryEditorViewProps {
   selectedNodeId: string | null
   onSelectNode: (id: string) => void
   onUpdateNode: (id: string, patch: Partial<KnowledgeNode>) => void
-  onApproveInboxNode: (id: string) => void
+  onApproveInboxNode: (id: string) => Promise<void> | void
   onDeleteNode: (node: KnowledgeNode) => void
   onAddEdge: (
     sourceId: string,
@@ -35,7 +36,7 @@ interface LibraryEditorViewProps {
     relationType: KnowledgeEdge['relationType'],
     evidence: string
   ) => void
-  onCreateBlankNode: (type: NodeType) => void
+  onCreateBlankNode: (type: NodeType) => Promise<void> | void
   onJumpToGraph: (nodeId: string) => void
 }
 
@@ -60,6 +61,8 @@ export const LibraryEditorView: React.FC<LibraryEditorViewProps> = ({
   const [newTag, setNewTag] = useState('')
   const [newEvolutionText, setNewEvolutionText] = useState('')
   const [wikiQuery, setWikiQuery] = useState<string | null>(null)
+  const [approvingId, setApprovingId] = useState<string | null>(null)
+  const [creatingCard, setCreatingCard] = useState(false)
 
   const inboxCount = nodes.filter((n) => n.status === 'inbox').length
 
@@ -229,11 +232,23 @@ export const LibraryEditorView: React.FC<LibraryEditorViewProps> = ({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold">知识库整理</h2>
             <button
-              onClick={() => onCreateBlankNode('note')}
-              className="px-2.5 py-1 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+              onClick={async () => {
+                setCreatingCard(true)
+                try {
+                  await onCreateBlankNode('note')
+                } finally {
+                  setCreatingCard(false)
+                }
+              }}
+              disabled={creatingCard}
+              className="px-2.5 py-1 rounded-lg bg-[var(--brand)] hover:bg-[var(--brand-hover)] disabled:opacity-60 text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
-              新建卡片
+              {creatingCard ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Plus className="w-3.5 h-3.5" />
+              )}
+              {creatingCard ? '创建中…' : '新建卡片'}
             </button>
           </div>
           <div className="relative">
@@ -341,11 +356,25 @@ export const LibraryEditorView: React.FC<LibraryEditorViewProps> = ({
                 </span>
               </div>
               <button
-                onClick={() => onApproveInboxNode(activeNode.id)}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+                onClick={async () => {
+                  setApprovingId(activeNode.id)
+                  try {
+                    await onApproveInboxNode(activeNode.id)
+                  } finally {
+                    setApprovingId(null)
+                  }
+                }}
+                disabled={approvingId === activeNode.id}
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white font-medium inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                审核发布并自动建连
+                {approvingId === activeNode.id ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                {approvingId === activeNode.id
+                  ? '正在审核并自动建连…'
+                  : '审核发布并自动建连'}
               </button>
             </div>
           )}
