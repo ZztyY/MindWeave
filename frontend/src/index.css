@@ -1,0 +1,99 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #FAF9F6;
+  --bg-surface: #FFFFFF;
+  --bg-subtle: #F3F1EC;
+  --bg-hover: #EAE7DF;
+  --border-subtle: rgba(28, 25, 23, 0.08);
+  --border-strong: rgba(28, 25, 23, 0.16);
+  --text-primary: #1C1917;
+  --text-secondary: #57534E;
+  --text-muted: #9A948D;
+  --brand: #4F46E5;
+  --brand-soft: rgba(79, 70, 229, 0.10);
+  --brand-hover: #4338CA;
+  --shadow-sm: 0 1px 2px rgba(28, 25, 23, 0.04), 0 1px 1px rgba(28, 25, 23, 0.02);
+  --shadow-md: 0 8px 24px -4px rgba(28, 25, 23, 0.07), 0 2px 6px -1px rgba(28, 25, 23, 0.04);
+  --shadow-lg: 0 18px 40px -8px rgba(28, 25, 23, 0.12);
+  --graph-grid: rgba(28, 25, 23, 0.055);
+  --graph-edge: rgba(87, 83, 78, 0.25);
+  --graph-label: #292524;
+}
+
+.dark {
+  --bg-canvas: #0B0E14;
+  --bg-surface: #121722;
+  --bg-subtle: #181E2C;
+  --bg-hover: #21293B;
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #F3F4F6;
+  --text-secondary: #A1A8B8;
+  --text-muted: #646E82;
+  --brand: #818CF8;
+  --brand-soft: rgba(129, 140, 248, 0.15);
+  --brand-hover: #6366F1;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px -4px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 22px 48px -10px rgba(0, 0, 0, 0.65);
+  --graph-grid: rgba(255, 255, 255, 0.05);
+  --graph-edge: rgba(148, 163, 184, 0.26);
+  --graph-label: #E2E8F0;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+.font-serif-editorial {
+  font-family: "Noto Serif SC", Georgia, "Songti SC", serif;
+}
+
+.font-mono-code {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+}
+
+.surface-card {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+}
+
+.glass-panel {
+  background-color: color-mix(in srgb, var(--bg-surface) 88%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-md);
+}
