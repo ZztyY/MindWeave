@@ -1,5 +1,6 @@
 import {
   IngestionPreview,
+  KnowledgeCommunity,
   KnowledgeEdge,
   KnowledgeNode,
   MCPLogEntry,
@@ -25,6 +26,7 @@ async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
 export interface GraphSnapshot {
   nodes: KnowledgeNode[]
   edges: KnowledgeEdge[]
+  communities: KnowledgeCommunity[]
   storageBackend: string
 }
 
@@ -104,10 +106,18 @@ export const mindweaveApi = {
       { method: 'POST' }
     ),
 
-  synthesizeDomain: (domain: string) =>
-    apiJson<{ domain: string; markdown: string }>('/api/v1/graph/synthesize', {
+  synthesizeDomain: (domain: string, communityId?: string) =>
+    apiJson<{ domain: string; communityId?: string; markdown: string }>(
+      '/api/v1/graph/synthesize',
+      {
+        method: 'POST',
+        body: JSON.stringify({ domain, communityId }),
+      }
+    ),
+
+  rebuildCommunities: () =>
+    apiJson<{ communities: KnowledgeCommunity[] }>('/api/v1/communities/rebuild', {
       method: 'POST',
-      body: JSON.stringify({ domain }),
     }),
 
   generateCollisionDraft: (startId: string, endId: string) =>

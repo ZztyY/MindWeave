@@ -27,6 +27,7 @@ import {
   AppView,
   ChatMessage,
   IngestionPreview,
+  KnowledgeCommunity,
   KnowledgeEdge,
   KnowledgeNode,
   MCPLogEntry,
@@ -58,6 +59,10 @@ export function App() {
   // Core Knowledge Graph State (loaded live from FastAPI backend)
   const [nodes, setNodes] = useState<KnowledgeNode[]>(INITIAL_NODES)
   const [edges, setEdges] = useState<KnowledgeEdge[]>(INITIAL_EDGES)
+  const [communities, setCommunities] = useState<KnowledgeCommunity[]>([])
+  const [rebuildingCommunities, setRebuildingCommunities] = useState(false)
+  const [activeCommunitySummary, setActiveCommunitySummary] =
+    useState<KnowledgeCommunity | null>(null)
   const [mcpLogs, setMcpLogs] = useState<MCPLogEntry[]>(INITIAL_MCP_LOGS)
   const [mcpEndpoint, setMcpEndpoint] = useState('http://localhost:8000/mcp')
   const [mcpToken, setMcpToken] = useState('mw_live_9f8a72c4e1b04d6f89a1c3e5b7d9024a')
@@ -170,6 +175,7 @@ export function App() {
       ])
       setNodes(snap.nodes)
       setEdges(snap.edges)
+      setCommunities(snap.communities || [])
       setStorageBackend(snap.storageBackend)
       setMcpEndpoint(mcpCfg.endpoint)
       setMcpToken(mcpCfg.token)
@@ -192,6 +198,7 @@ export function App() {
         ])
         setNodes(snap.nodes)
         setEdges(snap.edges)
+        setCommunities(snap.communities || [])
         setStorageBackend(snap.storageBackend)
         setModelSettings(mCfg)
         setMcpEndpoint(mcpCfg.endpoint)
@@ -347,6 +354,22 @@ export function App() {
     setHighlightedEdgeIds([])
     setPathNodeIds([])
     setFocusEgoHops(0)
+    setActiveCommunitySummary(null)
+  }
+
+  const handleRebuildCommunities = async () => {
+    if (rebuildingCommunities) return
+    setRebuildingCommunities(true)
+    try {
+      const res = await mindweaveApi.rebuildCommunities()
+      setCommunities(res.communities)
+      setLayoutMode('cluster')
+      notify(`已完成智能聚类与 AI 综述，发现 ${res.communities.length} 个知识社区`)
+    } catch (err) {
+      notify(`聚类失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setRebuildingCommunities(false)
+    }
   }
 
   const handleRunPathFinder = async () => {
@@ -753,7 +776,7 @@ export function App() {
                         {(
                           [
                             { id: 'force', label: '星图' },
-                            { id: 'cluster', label: '领域簇' },
+                            { id: 'cluster', label: '智能社区' },
                             { id: 'timeline', label: '时间轴' },
                           ] as { id: GraphLayoutMode; label: string }[]
                         ).map((l) => (
@@ -770,6 +793,22 @@ export function App() {
                           </button>
                         ))}
                       </div>
+
+                      {layoutMode === 'cluster' && (
+                        <button
+                          onClick={() => void handleRebuildCommunities()}
+                          disabled={rebuildingCommunities}
+                          className="px-2.5 py-1.5 rounded-xl glass-panel text-[11px] font-medium text-[var(--brand)] border-[var(--brand)]/40 inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 transition"
+                          title="基于最新图谱连线执行 Louvain 社区发现并生成 AI 宏观综述（同时用于检索增强召回）"
+                        >
+                          {rebuildingCommunities ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Sparkles className="w-3.5 h-3.5" />
+                          )}
+                          {rebuildingCommunities ? '聚类综述中…' : 'AI 重新聚类'}
+                        </button>
+                      )}
 
                       <button
                         onClick={() => setShowEdgeLabels((v) => !v)}
@@ -801,6 +840,80 @@ export function App() {
                       </button>
                     </div>
                   </div>
+
+                  {/* Smart Community Bar (shown in 智能社区 mode) */}
+                  {layoutMode === 'cluster' && communities.length > 0 && (
+                    <div className="pointer-events-auto flex flex-col gap-1.5 max-w-2xl">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {communities.map((c) => {
+                          const isSelectedComm = activeCommunitySummary?.id === c.id
+                          return (
+                            <button
+                              key={c.id}
+                              onClick={() => {
+                                if (isSelectedComm) {
+                                  clearHighlights()
+                                } else {
+                                  const nSet = new Set(c.nodeIds)
+                                  const eIds = edges
+                                    .filter(
+                                      (e) =>
+                                        nSet.has(e.sourceId) && nSet.has(e.targetId)
+                                    )
+                                    .map((e) => e.id)
+                                  setHighlightedNodeIds(c.nodeIds)
+                                  setHighlightedEdgeIds(eIds)
+                                  setPathNodeIds([])
+                                  setFocusEgoHops(0)
+                                  setActiveCommunitySummary(c)
+                                }
+                              }}
+                              className={`px-2.5 py-1 rounded-full glass-panel text-[11px] font-medium inline-flex items-center gap-1.5 cursor-pointer transition ${
+                                isSelectedComm
+                                  ? 'ring-1 ring-[var(--brand)] text-[var(--brand)]'
+                                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                              }`}
+                            >
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: c.color }}
+                              />
+                              <span>{c.name}</span>
+                              <span className="text-[10px] font-mono-code opacity-70">
+                                {c.nodeCount}
+                              </span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      {activeCommunitySummary && (
+                        <div className="rounded-xl glass-panel px-3.5 py-2.5 text-xs space-y-1 max-w-xl">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="font-semibold flex items-center gap-1.5">
+                              <span
+                                className="w-2.5 h-2.5 rounded-full"
+                                style={{ backgroundColor: activeCommunitySummary.color }}
+                              />
+                              {activeCommunitySummary.name}
+                              <span className="text-[10px] font-normal text-[var(--text-muted)]">
+                                {activeCommunitySummary.nodeCount} 节点 ·{' '}
+                                {activeCommunitySummary.internalEdges} 内部关联
+                              </span>
+                            </div>
+                            <button
+                              onClick={clearHighlights}
+                              className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                          <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
+                            {activeCommunitySummary.summary}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Active Highlight / Link Mode Banner (stacks cleanly below toolbar, never overlaps) */}
                   {(linkModeSourceId ||
@@ -922,6 +1035,7 @@ export function App() {
                 <GraphCanvas
                   nodes={visibleGraphNodes}
                   edges={visibleGraphEdges}
+                  communities={communities}
                   darkMode={darkMode}
                   selectedNodeId={selectedNodeId}
                   highlightedNodeIds={highlightedNodeIds}
@@ -1117,6 +1231,7 @@ export function App() {
               <InsightsGardenView
                 nodes={nodes}
                 edges={edges}
+                communities={communities}
                 onSelectNodeAndJump={(id) => {
                   setSelectedNodeId(id)
                   setActiveView('graph')

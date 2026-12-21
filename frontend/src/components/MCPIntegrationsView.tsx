@@ -78,6 +78,11 @@ const MCP_TOOLS = [
     sampleArgs: '{}',
   },
   {
+    name: 'explore_communities',
+    desc: '获取 Louvain 自动发现的知识社区与 AI 宏观综述（支持 refresh=true 触发重新聚类）',
+    sampleArgs: '{"refresh": false}',
+  },
+  {
     name: 'merge_nodes',
     desc: '无损合并两个重复节点（保留主节点并迁移正文、标签与全部关联边）',
     sampleArgs: '{"keep": "第一性原理", "drop": "First Principles Thinking"}',
@@ -210,6 +215,7 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
           'merge_nodes',
           'delete_node',
           'unlink_nodes',
+          'explore_communities',
         ].includes(selectedTool)
       ) {
         await onRefreshGraph()
@@ -397,7 +403,7 @@ export const MCPIntegrationsView: React.FC<MCPIntegrationsViewProps> = ({
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-bold flex items-center gap-2">
                   <Terminal className="w-4 h-4 text-[var(--brand)]" />
-                  MCP 工具能力（14 项）
+                  MCP 工具能力（15 项）
                 </h2>
                 <button
                   onClick={() => void runPlaygroundTool()}

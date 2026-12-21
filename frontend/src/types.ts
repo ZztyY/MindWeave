@@ -104,6 +104,29 @@ export interface QACitation {
   snippet: string
 }
 
+export interface KnowledgeCommunity {
+  id: string
+  name: string
+  summary: string
+  keywords: string[]
+  nodeIds: string[]
+  nodeCount: number
+  color: string
+  internalEdges: number
+  modularity: number
+  updatedAt: string
+}
+
+export interface MatchedCommunity {
+  id: string
+  name: string
+  summary: string
+  keywords: string[]
+  nodeIds: string[]
+  color: string
+  score: number
+}
+
 export interface QAResult {
   fromVault: string
   aiExtension?: string
@@ -111,6 +134,7 @@ export interface QAResult {
   activatedNodeIds: string[]
   activatedEdgeIds: string[]
   pathNodeIds?: string[]
+  matchedCommunities?: MatchedCommunity[]
   analysisType: 'association' | 'path' | 'synthesis'
 }
 

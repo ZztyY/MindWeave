@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import {
+  KnowledgeCommunity,
   KnowledgeEdge,
   KnowledgeNode,
   NODE_TYPE_META,
@@ -21,6 +22,7 @@ interface SimNode {
 interface GraphCanvasProps {
   nodes: KnowledgeNode[]
   edges: KnowledgeEdge[]
+  communities: KnowledgeCommunity[]
   darkMode: boolean
   selectedNodeId: string | null
   highlightedNodeIds: string[]
@@ -35,16 +37,32 @@ interface GraphCanvasProps {
   onHoverEdge?: (edge: KnowledgeEdge | null, screenPos?: { x: number; y: number }) => void
 }
 
-const DOMAIN_CENTERS: Record<string, { dx: number; dy: number }> = {
-  认知与决策: { dx: -250, dy: -135 },
-  复杂系统与策略: { dx: 250, dy: -135 },
-  学习与知识管理: { dx: -220, dy: 155 },
-  'AI 与产品工程': { dx: 245, dy: 155 },
+function computeRadialCenters(
+  keys: string[],
+  radiusX: number = 270,
+  radiusY: number = 175
+): Record<string, { dx: number; dy: number }> {
+  const map: Record<string, { dx: number; dy: number }> = {}
+  const count = keys.length
+  if (count === 0) return map
+  if (count === 1) {
+    map[keys[0]] = { dx: 0, dy: 0 }
+    return map
+  }
+  keys.forEach((k, i) => {
+    const angle = -Math.PI * 0.75 + (i / count) * Math.PI * 2
+    map[k] = {
+      dx: Math.cos(angle) * radiusX,
+      dy: Math.sin(angle) * radiusY,
+    }
+  })
+  return map
 }
 
 export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   nodes,
   edges,
+  communities,
   darkMode,
   selectedNodeId,
   highlightedNodeIds,
@@ -82,6 +100,29 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
 
   const degreeMap = computeDegreeMap(nodes, edges)
 
+  // Dynamically build node -> community map & balanced centers (zero hardcoded domains!)
+  const nodeCommunityMap = React.useMemo(() => {
+    const map = new Map<string, KnowledgeCommunity>()
+    for (const c of communities) {
+      for (const nid of c.nodeIds) {
+        map.set(nid, c)
+      }
+    }
+    return map
+  }, [communities])
+
+  const dynamicDomainCenters = React.useMemo(() => {
+    const domains = Array.from(new Set(nodes.map((n) => n.domain || '未分类'))).sort()
+    return computeRadialCenters(domains, 265, 165)
+  }, [nodes])
+
+  const communityCenters = React.useMemo(() => {
+    const ids = communities.map((c) => c.id)
+    const rx = communities.length > 4 ? 320 : 275
+    const ry = communities.length > 4 ? 205 : 170
+    return computeRadialCenters(ids, rx, ry)
+  }, [communities])
+
   // Synchronize simulation nodes with incoming nodes list
   useEffect(() => {
     const map = simNodesRef.current
@@ -92,7 +133,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       if (!activeIds.has(id)) map.delete(id)
     }
 
-    // Add new nodes positioned near their domain center
+    // Add new nodes positioned near their community or dynamic domain center
     nodes.forEach((n, idx) => {
       const deg = degreeMap[n.id] || 0
       const radius = Math.min(24, Math.max(10, 10 + deg * 1.9))
@@ -100,7 +141,10 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       if (existing) {
         existing.radius = radius
       } else {
-        const dc = DOMAIN_CENTERS[n.domain] || { dx: 0, dy: 0 }
+        const comm = nodeCommunityMap.get(n.id)
+        const dc =
+          (comm && communityCenters[comm.id]) ||
+          dynamicDomainCenters[n.domain || '未分类'] || { dx: 0, dy: 0 }
         const angle = (idx / Math.max(1, nodes.length)) * Math.PI * 2
         const dist = 55 + (idx % 4) * 32
         map.set(n.id, {
@@ -113,7 +157,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         })
       }
     })
-  }, [nodes, edges])
+  }, [nodes, edges, communities])
 
   // Compute Ego neighborhood when focusEgoHops > 0 and selectedNodeId exists
   const egoSet =
@@ -198,29 +242,31 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
         // Layout-specific attraction
         const meta = nodeLookup.get(a.id)
         if (layoutMode === 'cluster' && meta) {
-          const dc = DOMAIN_CENTERS[meta.domain] || { dx: 0, dy: 0 }
-          a.vx += (dc.dx - a.x) * 0.022
-          a.vy += (dc.dy - a.y) * 0.022
+          const comm = nodeCommunityMap.get(a.id)
+          const cc =
+            (comm && communityCenters[comm.id]) ||
+            dynamicDomainCenters[meta.domain || '未分类'] || { dx: 0, dy: 0 }
+          a.vx += (cc.dx - a.x) * 0.028
+          a.vy += (cc.dy - a.y) * 0.028
         } else if (layoutMode === 'timeline' && meta) {
           const idx = dateIndexMap.get(meta.createdAt) ?? 0
           const frac =
             sortedDates.length > 1 ? idx / (sortedDates.length - 1) - 0.5 : 0
           const targetX = frac * Math.min(780, width * 0.72)
-          const domainOrder = [
-            '认知与决策',
-            '复杂系统与策略',
-            '学习与知识管理',
-            'AI 与产品工程',
-          ]
-          const dIdx = Math.max(0, domainOrder.indexOf(meta.domain))
-          const targetY = (dIdx - 1.5) * 115
+          const domainOrder = Object.keys(dynamicDomainCenters)
+          const dIdx = Math.max(0, domainOrder.indexOf(meta.domain || '未分类'))
+          const mid = (Math.max(1, domainOrder.length) - 1) / 2
+          const targetY = (dIdx - mid) * 115
           a.vx += (targetX - a.x) * 0.045
           a.vy += (targetY - a.y) * 0.035
         } else {
-          // Gentle center gravity + balanced domain spread
-          const dc = meta ? DOMAIN_CENTERS[meta.domain] : null
-          const cx = dc ? dc.dx * 0.62 : 0
-          const cy = dc ? dc.dy * 0.62 : 0
+          // Gentle center gravity + balanced dynamic community/domain spread
+          const comm = nodeCommunityMap.get(a.id)
+          const dc =
+            (comm && communityCenters[comm.id]) ||
+            (meta ? dynamicDomainCenters[meta.domain || '未分类'] : null)
+          const cx = dc ? dc.dx * 0.56 : 0
+          const cy = dc ? dc.dy * 0.56 : 0
           a.vx += (cx - a.x) * 0.0052
           a.vy += (cy - a.y) * 0.0052
         }
@@ -285,27 +331,40 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
       ctx.translate(width / 2 + panX, height / 2 + panY)
       ctx.scale(scale, scale)
 
-      // Draw domain halos in Cluster mode
+      // Draw dynamic Louvain community halos in Cluster mode
       if (layoutMode === 'cluster') {
-        Object.entries(DOMAIN_CENTERS).forEach(([domain, c]) => {
+        const clusterItems =
+          communities.length > 0
+            ? communities.map((c) => ({
+                id: c.id,
+                label: `${c.name} (${c.nodeCount})`,
+                color: c.color,
+                center: communityCenters[c.id] || { dx: 0, dy: 0 },
+                radius: Math.min(185, Math.max(105, 92 + c.nodeCount * 10)),
+              }))
+            : Object.entries(dynamicDomainCenters).map(([domain, center]) => ({
+                id: domain,
+                label: domain,
+                color: '#4F46E5',
+                center,
+                radius: 150,
+              }))
+
+        clusterItems.forEach((item) => {
           ctx.save()
           ctx.beginPath()
-          ctx.arc(c.dx, c.dy, 155, 0, Math.PI * 2)
-          ctx.fillStyle = darkMode
-            ? 'rgba(129, 140, 248, 0.04)'
-            : 'rgba(79, 70, 229, 0.032)'
+          ctx.arc(item.center.dx, item.center.dy, item.radius, 0, Math.PI * 2)
+          ctx.fillStyle = item.color + (darkMode ? '12' : '0d')
           ctx.fill()
-          ctx.setLineDash([4, 6])
-          ctx.strokeStyle = darkMode
-            ? 'rgba(148, 163, 184, 0.14)'
-            : 'rgba(28, 25, 23, 0.09)'
-          ctx.lineWidth = 1
+          ctx.setLineDash([5, 5])
+          ctx.strokeStyle = item.color + (darkMode ? '55' : '42')
+          ctx.lineWidth = 1.25
           ctx.stroke()
           ctx.setLineDash([])
-          ctx.fillStyle = darkMode ? '#94A3B8' : '#78716C'
+          ctx.fillStyle = darkMode ? '#E2E8F0' : item.color
           ctx.font = '600 12px "Inter", "Noto Sans SC", sans-serif'
           ctx.textAlign = 'center'
-          ctx.fillText(domain, c.dx, c.dy - 134)
+          ctx.fillText(item.label, item.center.dx, item.center.dy - item.radius + 18)
           ctx.restore()
         })
       }
@@ -544,6 +603,7 @@ export const GraphCanvas: React.FC<GraphCanvasProps> = ({
   }, [
     nodes,
     edges,
+    communities,
     darkMode,
     selectedNodeId,
     highlightedNodeIds,

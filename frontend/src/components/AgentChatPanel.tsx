@@ -675,6 +675,45 @@ export const AgentChatPanel: React.FC<AgentChatPanelProps> = ({
                       {renderMarkdownLines(msg.qaResult.fromVault)}
                     </div>
 
+                    {/* Matched Louvain Knowledge Communities */}
+                    {msg.qaResult.matchedCommunities &&
+                      msg.qaResult.matchedCommunities.length > 0 && (
+                        <div className="space-y-1.5 pt-1">
+                          <div className="text-[11px] font-medium text-[var(--text-muted)]">
+                            宏观命中社区（点击在星图中聚焦整个社区）
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {msg.qaResult.matchedCommunities.map((mc) => (
+                              <button
+                                key={mc.id}
+                                title={mc.summary}
+                                onClick={() => {
+                                  const nodeSet = new Set(mc.nodeIds)
+                                  const commEdges = edges
+                                    .filter(
+                                      (e) =>
+                                        nodeSet.has(e.sourceId) &&
+                                        nodeSet.has(e.targetId)
+                                    )
+                                    .map((e) => e.id)
+                                  onHighlightSubgraph(mc.nodeIds, commEdges)
+                                }}
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-[var(--border-subtle)] hover:border-[var(--brand)] bg-[var(--bg-subtle)]/75 text-[11px] transition cursor-pointer"
+                              >
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: mc.color }}
+                                />
+                                <span className="font-medium">{mc.name}</span>
+                                <span className="text-[10px] font-mono-code text-[var(--text-muted)]">
+                                  {mc.nodeIds.length}卡
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
                     {msg.qaResult.aiExtension && (
                       <div className="rounded-xl p-2.5 bg-[var(--brand-soft)]/55 border border-[var(--brand)]/20 text-xs space-y-1">
                         <div className="font-semibold text-[var(--brand)] flex items-center gap-1">

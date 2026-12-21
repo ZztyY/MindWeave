@@ -20,6 +20,10 @@ from .models import (
     KnowledgeNodeORM,
     MCPLogORM,
 )
+from .services.community_service import (
+    get_or_build_communities,
+    rebuild_communities,
+)
 from .services.event_bus import event_bus
 from .services.graph_service import (
     build_nx_graph,
@@ -279,6 +283,20 @@ MCP_TOOLS_SPEC: List[Dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {},
+        },
+    },
+    {
+        "name": "explore_communities",
+        "description": "获取由 Louvain 图算法自动发现的知识社区列表及其 AI 宏观综述（支撑全局主题问答与宏观知识盘点）；传 refresh=true 可立即重新聚类并更新 AI 社区综述。",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "refresh": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "是否立即基于最新图谱连线重新执行 Louvain 聚类与 AI 综述",
+                },
+            },
         },
     },
 ]
@@ -1018,6 +1036,22 @@ async def execute_mcp_tool(
             "topHubs": hubs,
         }
         summary = f"图谱体检：孤岛 {len(orphans)} · 重复组 {len(duplicates)} · 待审 {len(inbox_nodes)}"
+
+    elif tool_name == "explore_communities":
+        refresh = bool(args.get("refresh", False))
+        comms = (
+            await rebuild_communities(db, use_llm=True)
+            if refresh
+            else await get_or_build_communities(db)
+        )
+        result = {"count": len(comms), "refreshed": refresh, "communities": comms}
+        summary = f'{"重算" if refresh else "查询"}智能社区 → 共 {len(comms)} 个社区'
+        if refresh:
+            broadcast_info = (
+                "communities_rebuilt",
+                f"MCP 重新聚类发现 {len(comms)} 个知识社区",
+                None,
+            )
 
     else:
         raise ValueError(f"Unknown MCP tool: {tool_name}")

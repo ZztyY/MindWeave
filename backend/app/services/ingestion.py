@@ -113,10 +113,20 @@ async def preview_ingestion(
         for n, score in candidates
     ]
 
+    existing_domains = sorted(
+        {
+            n.domain
+            for n in db.query(KnowledgeNodeORM).all()
+            if n.domain and n.domain.strip()
+        }
+    ) or ["认知与决策", "复杂系统与策略", "学习与知识管理", "AI 与产品工程"]
+
     llm_prompt = f"""你是 MindWeave 个人知识图谱入库引擎。请将用户提供的内容拆解为 1 张原子知识卡片，并基于给定的“已有候选节点”抽取高质量图谱语义关系。
 
 已有候选节点（JSON）：
 {json.dumps(candidate_ctx, ensure_ascii=False)}
+
+当前知识库已有领域参考：{', '.join(existing_domains)}（若内容贴合已有领域请优先复用；若是全新主题，可自由创建 4~8 字的精炼中文新领域名）。
 
 待入库原始内容（标题提示：{parsed_doc.title if parsed_doc else '无'}）：
 {text[:5000]}
@@ -129,7 +139,7 @@ async def preview_ingestion(
   "content": "整理后的清晰中文 Markdown 正文，可在文中自然引用 [[已有节点标题]]",
   "quote": "若原文有金句则提取一句，否则 null",
   "tags": ["标签1", "标签2", "标签3"],
-  "domain": "认知与决策|复杂系统与策略|学习与知识管理|AI 与产品工程",
+  "domain": "所属领域（可复用已有领域或新建精炼领域名）",
   "proposedEdges": [
     {{
       "targetNodeId": "必须来自上面候选节点的 id",

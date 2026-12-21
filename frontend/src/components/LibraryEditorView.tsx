@@ -65,6 +65,19 @@ export const LibraryEditorView: React.FC<LibraryEditorViewProps> = ({
   const [creatingCard, setCreatingCard] = useState(false)
 
   const inboxCount = nodes.filter((n) => n.status === 'inbox').length
+  const existingDomains = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          '认知与决策',
+          '复杂系统与策略',
+          '学习与知识管理',
+          'AI 与产品工程',
+          ...nodes.map((n) => n.domain).filter(Boolean),
+        ])
+      ),
+    [nodes]
+  )
 
   const filteredNodes = useMemo(() => {
     return nodes
@@ -397,24 +410,20 @@ export const LibraryEditorView: React.FC<LibraryEditorViewProps> = ({
                   </option>
                 ))}
               </select>
-              <select
+              <input
+                list="mindweave-domain-options"
                 value={activeNode.domain}
                 onChange={(e) =>
                   onUpdateNode(activeNode.id, { domain: e.target.value })
                 }
-                className="px-2 py-1 rounded-lg bg-[var(--bg-subtle)] text-xs font-medium outline-none cursor-pointer"
-              >
-                {[
-                  '认知与决策',
-                  '复杂系统与策略',
-                  '学习与知识管理',
-                  'AI 与产品工程',
-                ].map((d) => (
-                  <option key={d} value={d}>
-                    {d}
-                  </option>
+                placeholder="输入或选择领域"
+                className="w-36 px-2 py-1 rounded-lg bg-[var(--bg-subtle)] text-xs font-medium outline-none border border-transparent focus:border-[var(--brand)]"
+              />
+              <datalist id="mindweave-domain-options">
+                {existingDomains.map((d) => (
+                  <option key={d} value={d} />
                 ))}
-              </select>
+              </datalist>
               <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline">
                 输入 <code className="font-mono-code px-1 rounded bg-[var(--bg-subtle)]">[[</code> 即可插入双链并同步更新星图
               </span>

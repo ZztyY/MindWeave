@@ -13,6 +13,7 @@ import {
   Wand2,
 } from 'lucide-react'
 import {
+  KnowledgeCommunity,
   KnowledgeEdge,
   KnowledgeNode,
   NODE_TYPE_META,
@@ -24,6 +25,7 @@ import { mindweaveApi } from '../api/client'
 interface InsightsGardenViewProps {
   nodes: KnowledgeNode[]
   edges: KnowledgeEdge[]
+  communities: KnowledgeCommunity[]
   onSelectNodeAndJump: (nodeId: string) => void
   onLinkOrphanNode: (orphanId: string) => Promise<void> | void
   onMergeDuplicateNodes: (keepId: string, dropId: string) => Promise<void> | void
@@ -47,6 +49,7 @@ interface InsightsGardenViewProps {
 export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
   nodes,
   edges,
+  communities,
   onSelectNodeAndJump,
   onLinkOrphanNode,
   onMergeDuplicateNodes,
@@ -187,22 +190,36 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
       unconfirmedEdges.length * 2
   )
 
-  // Subgraph-to-Output State
-  const domains = [
-    '认知与决策',
-    '复杂系统与策略',
-    '学习与知识管理',
-    'AI 与产品工程',
-  ]
-  const [selectedDomain, setSelectedDomain] = useState(domains[0])
+  // Subgraph-to-Output State (supports both Louvain smart communities and dynamic domains)
+  const domains = useMemo(
+    () => Array.from(new Set(published.map((n) => n.domain).filter(Boolean))),
+    [published]
+  )
+  const validCommunities = useMemo(
+    () => communities.filter((c) => c.name !== '待连结孤岛区' && c.nodeCount > 0),
+    [communities]
+  )
+  const [selectedClusterTarget, setSelectedClusterTarget] = useState<string>(
+    () =>
+      validCommunities[0]
+        ? `comm:${validCommunities[0].id}`
+        : `domain:${domains[0] || '认知与决策'}`
+  )
   const [generatedDraft, setGeneratedDraft] = useState<string | null>(null)
   const [synthesizing, setSynthesizing] = useState(false)
 
   const handleGenerateSynthesis = async () => {
     setSynthesizing(true)
     try {
-      const res = await mindweaveApi.synthesizeDomain(selectedDomain)
-      setGeneratedDraft(res.markdown)
+      if (selectedClusterTarget.startsWith('comm:')) {
+        const commId = selectedClusterTarget.slice(5)
+        const res = await mindweaveApi.synthesizeDomain('', commId)
+        setGeneratedDraft(res.markdown)
+      } else {
+        const dom = selectedClusterTarget.replace(/^domain:/, '')
+        const res = await mindweaveApi.synthesizeDomain(dom)
+        setGeneratedDraft(res.markdown)
+      }
     } finally {
       setSynthesizing(false)
     }
@@ -694,15 +711,26 @@ export const InsightsGardenView: React.FC<InsightsGardenViewProps> = ({
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               <select
-                value={selectedDomain}
-                onChange={(e) => setSelectedDomain(e.target.value)}
-                className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none cursor-pointer"
+                value={selectedClusterTarget}
+                onChange={(e) => setSelectedClusterTarget(e.target.value)}
+                className="px-3 py-1.5 rounded-xl bg-[var(--bg-subtle)] text-xs font-medium outline-none cursor-pointer max-w-xs"
               >
-                {domains.map((d) => (
-                  <option key={d} value={d}>
-                    知识簇：{d}（{published.filter((n) => n.domain === d).length} 节点）
-                  </option>
-                ))}
+                {validCommunities.length > 0 && (
+                  <optgroup label="智能社区（按真实连线自动聚类）">
+                    {validCommunities.map((c) => (
+                      <option key={c.id} value={`comm:${c.id}`}>
+                        社区：{c.name}（{c.nodeCount} 节点）
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="按领域聚合">
+                  {domains.map((d) => (
+                    <option key={d} value={`domain:${d}`}>
+                      领域：{d}（{published.filter((n) => n.domain === d).length} 节点）
+                    </option>
+                  ))}
+                </optgroup>
               </select>
               <button
                 onClick={() => void handleGenerateSynthesis()}

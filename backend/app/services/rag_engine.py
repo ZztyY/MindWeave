@@ -6,7 +6,8 @@ from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ..models import KnowledgeEdgeORM, KnowledgeNodeORM
+from ..models import KnowledgeCommunityORM, KnowledgeEdgeORM, KnowledgeNodeORM
+from .community_service import match_communities_for_query
 from .graph_service import find_shortest_path, get_k_hop_subgraph
 from .llm_client import (
     call_chat_llm,
@@ -41,6 +42,18 @@ async def run_graph_rag(
         if len(t) >= 2
     ]
 
+    # 1. Global Community Recall (Macro Graph-RAG layer)
+    matched_communities = await match_communities_for_query(
+        db, query, query_vec=q_vec, top_k=2
+    )
+    comm_boost_by_node: Dict[str, float] = {}
+    for mc in matched_communities:
+        for nid in mc.get("nodeIds", []):
+            comm_boost_by_node[nid] = max(
+                comm_boost_by_node.get(nid, 0.0), float(mc.get("score", 0.0)) * 0.22
+            )
+
+    # 2. Local Node Recall with Community Affinity Boost
     scored = []
     for n in nodes:
         vec_sim = cosine_similarity(
@@ -53,8 +66,8 @@ async def run_graph_rag(
                 kw += 0.32
             elif tok in hay:
                 kw += 0.12
-        # Bonus if query directly mentions two specific books/concepts
-        total = vec_sim * 0.65 + min(1.2, kw)
+        comm_boost = comm_boost_by_node.get(n.id, 0.0)
+        total = vec_sim * 0.62 + min(1.2, kw) + comm_boost
         scored.append((n, total))
     scored.sort(key=lambda x: x[1], reverse=True)
 
@@ -119,10 +132,24 @@ async def run_graph_rag(
         for i, n in enumerate(cited_nodes)
     ]
 
-    llm_prompt = f"""你是用户的个人第二大脑（MindWeave Graph-RAG 关联分析引擎）。
-请严格区分「来自用户个人知识库的证据（必须带 [1] [2] 脚标引用）」与「AI 延伸补充建议」。
+    comm_ctx = [
+        {
+            "community": mc["name"],
+            "macroSummary": mc["summary"],
+            "keywords": mc["keywords"],
+            "memberCount": len(mc["nodeIds"]),
+        }
+        for mc in matched_communities
+    ]
+
+    llm_prompt = f"""你是用户的个人第二大脑（MindWeave 社区增强 Graph-RAG 关联分析引擎）。
+请先从「命中的宏观知识社区综述」把握全局脉络，再结合「微观个人知识卡片」与「图谱语义关系边」给出有深度的回答。
+请严格区分「来自用户个人知识库的证据（必须带 [1] [2] 脚标引用）」与「延伸建议」。
 
 用户问题：{query}
+
+命中的宏观知识社区综述（Louvain 自动聚类）：
+{json.dumps(comm_ctx, ensure_ascii=False)}
 
 召回的个人知识卡片：
 {json.dumps(context_cards, ensure_ascii=False)}
@@ -132,8 +159,8 @@ async def run_graph_rag(
 
 请返回 JSON：
 {{
-  "fromVault": "严格基于上述知识卡片和图谱关系生成的深度关联分析（Markdown，使用 [1] [2] 标注来源，禁止编造库里没有的笔记）",
-  "aiExtension": "1~2句库外延伸洞察或可行动建议"
+  "fromVault": "严格基于上述社区综述、知识卡片和图谱关系生成的深度关联分析（Markdown，使用 [1] [2] 标注来源，禁止编造库里没有的笔记）",
+  "aiExtension": "1~2句延伸洞察或可行动建议"
 }}"""
 
     llm_raw = await call_chat_llm(
@@ -155,12 +182,18 @@ async def run_graph_rag(
             "activatedNodeIds": activated_node_ids,
             "activatedEdgeIds": activated_edge_ids,
             "pathNodeIds": path_node_ids,
+            "matchedCommunities": matched_communities,
             "analysisType": analysis_type,
             "usedLlm": True,
         }
 
     # Graceful local Graph-RAG synthesis when no Chat LLM API Key is configured yet
     lines: List[str] = []
+    if matched_communities:
+        mc0 = matched_communities[0]
+        lines.append(
+            f"**宏观社区定位（{mc0['name']}）**：{mc0['summary']}\n"
+        )
     if path_node_ids and len(path_node_ids) >= 2:
         path_titles = " → ".join(
             f"**{node_map[nid].title}**" for nid in path_node_ids if nid in node_map
@@ -170,7 +203,7 @@ async def run_graph_rag(
         )
     else:
         lines.append(
-            f"基于混合检索（语义向量 + 关键词 + {depth}-hop 图谱遍历），共激活 **{len(activated_node_ids)} 个节点** 与 **{len(activated_edge_ids)} 条语义边**：\n"
+            f"结合社区宏观召回与 {depth}-hop 图谱遍历，共激活 **{len(activated_node_ids)} 个节点** 与 **{len(activated_edge_ids)} 条语义边**：\n"
         )
 
     for c in citations[:4]:
@@ -190,6 +223,7 @@ async def run_graph_rag(
         "activatedNodeIds": activated_node_ids,
         "activatedEdgeIds": activated_edge_ids,
         "pathNodeIds": path_node_ids,
+        "matchedCommunities": matched_communities,
         "analysisType": analysis_type,
         "usedLlm": False,
     }
@@ -262,18 +296,39 @@ async def generate_collision_draft(
     }
 
 
-async def synthesize_domain_draft(db: Session, domain: str) -> str:
-    nodes = (
-        db.query(KnowledgeNodeORM)
-        .filter(KnowledgeNodeORM.status == "published", KnowledgeNodeORM.domain == domain)
-        .all()
-    )
+async def synthesize_domain_draft(
+    db: Session, domain: str, community_id: Optional[str] = None
+) -> str:
+    topic_label = domain
+    if community_id:
+        comm = db.get(KnowledgeCommunityORM, community_id)
+        if comm and comm.node_ids:
+            topic_label = comm.name
+            nodes = (
+                db.query(KnowledgeNodeORM)
+                .filter(
+                    KnowledgeNodeORM.status == "published",
+                    KnowledgeNodeORM.id.in_(comm.node_ids),
+                )
+                .all()
+            )
+        else:
+            nodes = []
+    else:
+        nodes = (
+            db.query(KnowledgeNodeORM)
+            .filter(
+                KnowledgeNodeORM.status == "published",
+                KnowledgeNodeORM.domain == domain,
+            )
+            .all()
+        )
     if not nodes:
-        return f"# {domain}\n\n当前领域下暂无已发布知识卡片。"
+        return f"# {topic_label}\n\n当前知识簇下暂无已发布知识卡片。"
 
     cards = [
         {"title": n.title, "summary": n.summary, "quote": n.quote}
-        for n in nodes[:12]
+        for n in nodes[:14]
     ]
     llm_raw = await call_chat_llm(
         db,
@@ -281,11 +336,11 @@ async def synthesize_domain_draft(db: Session, domain: str) -> str:
         [
             {
                 "role": "system",
-                "content": "请基于用户的个人知识图谱节点，生成一篇结构清晰、有洞见的中文专题长文大纲（Markdown）。",
+                "content": "请基于用户的个人知识图谱社区节点，生成一篇结构清晰、有洞见的中文专题长文大纲（Markdown）。",
             },
             {
                 "role": "user",
-                "content": f"领域：{domain}\n个人知识卡片：{json.dumps(cards, ensure_ascii=False)}",
+                "content": f"知识簇主题：{topic_label}\n个人知识卡片：{json.dumps(cards, ensure_ascii=False)}",
             },
         ],
         json_mode=False,
@@ -295,7 +350,7 @@ async def synthesize_domain_draft(db: Session, domain: str) -> str:
 
     quotes = [f"> “{n.quote}” —— {n.title}" for n in nodes if n.quote]
     return (
-        f"# 专题深度综述：{domain}（基于你的 {len(nodes)} 张个人卡片合成）\n\n"
+        f"# 专题深度综述：{topic_label}（基于你的 {len(nodes)} 张个人卡片合成）\n\n"
         f"## 一、核心命题主线\n"
         f"围绕 **{'、'.join(n.title for n in nodes[:3])}** 展开的个人知识沉淀。\n\n"
         f"## 二、论点骨架\n"

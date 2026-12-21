@@ -103,9 +103,33 @@ class EdgeUpdateRequest(BaseModel):
     confirmed: Optional[bool] = None
 
 
+class CommunitySchema(BaseModel):
+    id: str
+    name: str
+    summary: str = ""
+    keywords: List[str] = Field(default_factory=list)
+    nodeIds: List[str] = Field(default_factory=list)
+    nodeCount: int = 0
+    color: str = "#4F46E5"
+    internalEdges: int = 0
+    modularity: float = 0.0
+    updatedAt: str = ""
+
+
+class MatchedCommunitySchema(BaseModel):
+    id: str
+    name: str
+    summary: str = ""
+    keywords: List[str] = Field(default_factory=list)
+    nodeIds: List[str] = Field(default_factory=list)
+    color: str = "#4F46E5"
+    score: float = 0.0
+
+
 class GraphSnapshotResponse(BaseModel):
     nodes: List[KnowledgeNodeSchema]
     edges: List[KnowledgeEdgeSchema]
+    communities: List[CommunitySchema] = Field(default_factory=list)
     storageBackend: str
 
 
@@ -167,6 +191,7 @@ class QAResponse(BaseModel):
     activatedNodeIds: List[str]
     activatedEdgeIds: List[str]
     pathNodeIds: Optional[List[str]] = None
+    matchedCommunities: List[MatchedCommunitySchema] = Field(default_factory=list)
     analysisType: Literal["association", "path", "synthesis"] = "synthesis"
     usedLlm: bool = False
 
@@ -189,7 +214,8 @@ class MergeNodesRequest(BaseModel):
 
 
 class SynthesizeRequest(BaseModel):
-    domain: str
+    domain: str = ""
+    communityId: Optional[str] = None
 
 
 class ModelSlotConfigSchema(BaseModel):

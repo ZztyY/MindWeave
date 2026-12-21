@@ -115,3 +115,21 @@ class MCPLogORM(Base):
     latency_ms: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="ok")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class KnowledgeCommunityORM(Base):
+    """Auto-discovered graph communities (Louvain) with AI-generated title, macro summary & embedding."""
+
+    __tablename__ = "knowledge_communities"
+
+    id: Mapped[str] = mapped_column(String(80), primary_key=True)
+    name: Mapped[str] = mapped_column(String(160))
+    summary: Mapped[str] = mapped_column(Text, default="")
+    keywords: Mapped[List[str]] = mapped_column(JSON, default=list)
+    node_ids: Mapped[List[str]] = mapped_column(JSON, default=list)
+    color: Mapped[str] = mapped_column(String(32), default="#4F46E5")
+    internal_edges: Mapped[int] = mapped_column(Integer, default=0)
+    modularity: Mapped[float] = mapped_column(Float, default=0.0)
+    embedding: Mapped[Optional[Any]] = _embedding_column()
+    updated_at: Mapped[str] = mapped_column(String(32))
+

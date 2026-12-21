@@ -42,6 +42,10 @@ from .schemas import (
     SynthesizeRequest,
 )
 from .seed import seed_if_empty
+from .services.community_service import (
+    get_or_build_communities,
+    rebuild_communities,
+)
 from .services.event_bus import event_bus
 from .services.graph_service import (
     export_obsidian_markdown,
@@ -150,18 +154,36 @@ async def graph_events_sse(request: Request):
 
 
 @app.get("/api/v1/graph", response_model=GraphSnapshotResponse)
-def get_graph_snapshot(db: Session = Depends(get_db)):
+async def get_graph_snapshot(db: Session = Depends(get_db)):
     nodes = (
         db.query(KnowledgeNodeORM)
         .order_by(KnowledgeNodeORM.updated_at.desc())
         .all()
     )
     edges = db.query(KnowledgeEdgeORM).all()
+    communities = await get_or_build_communities(db)
     return {
         "nodes": [serialize_node(n) for n in nodes],
         "edges": [serialize_edge(e) for e in edges],
+        "communities": communities,
         "storageBackend": _storage_label(),
     }
+
+
+@app.get("/api/v1/communities")
+async def list_graph_communities(db: Session = Depends(get_db)):
+    return {"communities": await get_or_build_communities(db)}
+
+
+@app.post("/api/v1/communities/rebuild")
+async def rebuild_graph_communities(db: Session = Depends(get_db)):
+    comms = await rebuild_communities(db, use_llm=True)
+    event_bus.publish(
+        "communities_rebuilt",
+        f"已完成智能社区聚类（发现 {len(comms)} 个知识社区）",
+        source="web",
+    )
+    return {"communities": comms}
 
 
 # === Nodes CRUD ===
@@ -392,8 +414,10 @@ async def auto_link_orphan(node_id: str, db: Session = Depends(get_db)):
 
 @app.post("/api/v1/graph/synthesize")
 async def synthesize_cluster(payload: SynthesizeRequest, db: Session = Depends(get_db)):
-    draft = await synthesize_domain_draft(db, payload.domain)
-    return {"domain": payload.domain, "markdown": draft}
+    draft = await synthesize_domain_draft(
+        db, payload.domain, community_id=payload.communityId
+    )
+    return {"domain": payload.domain, "communityId": payload.communityId, "markdown": draft}
 
 
 @app.post("/api/v1/graph/collide")
