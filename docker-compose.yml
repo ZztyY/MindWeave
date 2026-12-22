@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: mindweave-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mindweave}
+      POSTGRES_USER: ${POSTGRES_USER:-mindweave}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mindweave_secret_change_me}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-mindweave} -d ${POSTGRES_DB:-mindweave}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: mindweave-backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-mindweave}:${POSTGRES_PASSWORD:-mindweave_secret_change_me}@postgres:5432/${POSTGRES_DB:-mindweave}
+      MCP_ACCESS_TOKEN: ${MCP_ACCESS_TOKEN:-mw_live_change_this_token_before_deploy}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-https://mindweave.yourdomain.com}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-1024}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: mindweave-web
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${WEB_PORT:-8080}:80"
+
+volumes:
+  pgdata:
